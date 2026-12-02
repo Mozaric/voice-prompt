@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using VoicePrompt.Audio;
 using VoicePrompt.Core;
 using VoicePrompt.Settings;
+using VoicePrompt.Tray;
 using VoicePrompt.Transcription;
 
 namespace VoicePrompt;
@@ -29,10 +30,13 @@ public partial class MainWindow : Window
     private bool _loaded;
     private bool _closing;
     private bool _closeReady;
+    private readonly TrayIcon _tray;
 
     public MainWindow()
     {
         InitializeComponent();
+        Icon = TrayIcon.CreateWindowIcon();
+        _tray = new TrayIcon(ShowFromTray, Close);
         EngineBox.ItemsSource = new[] { "Whisper" };
         EngineBox.SelectedIndex = 0;
         (_settings.Mode == TranscriptionMode.PerPause ? ModePerPause : ModeAfterStop).IsChecked = true;
@@ -117,6 +121,7 @@ public partial class MainWindow : Window
         {
             try
             {
+                _tray.SetRecording(state == ControllerState.Recording);
                 SetState(state switch
                 {
                     ControllerState.Recording => UiState.Recording,
@@ -275,6 +280,21 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowMessage("Saving settings failed: " + ex.Message); }
     }
 
+    // ---- Tray ----
+
+    private void ShowFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized) Hide();
+    }
+
     // ---- Shutdown ----
 
     protected override async void OnClosing(CancelEventArgs e)
@@ -299,7 +319,9 @@ public partial class MainWindow : Window
             _transcriber?.Dispose();
         }
         catch { }
+        try { _tray.Dispose(); } catch { }
         _closeReady = true;
-        Close();
+        // Defer: when nothing above yielded, the first Close() is still on the stack and re-entering it throws.
+        _ = Dispatcher.BeginInvoke(Close);
     }
 }
