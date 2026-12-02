@@ -1,23 +1,305 @@
-﻿using System.Text;
+﻿using System.ComponentModel;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using System.Windows.Threading;
+using VoicePrompt.Audio;
+using VoicePrompt.Core;
+using VoicePrompt.Settings;
+using VoicePrompt.Transcription;
 
 namespace VoicePrompt;
 
-/// <summary>
-/// Interaction logic for MainWindow.xaml
-/// </summary>
 public partial class MainWindow : Window
 {
+    private enum UiState { Checking, Loading, Idle, Recording, Transcribing, Unavailable }
+
+    private static readonly System.Windows.Media.Brush RecordingTint = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xF4, 0xE0));
+
+    private readonly AudioRecorder _recorder = new();
+    private readonly PrerequisiteChecker _checker = new(new SystemProbe(), AppPaths.ModelPath);
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _messageTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly AppSettings _settings = AppSettings.Load(AppPaths.SettingsPath);
+
+    private WhisperTranscriber? _transcriber;
+    private RecordingController? _controller;
+    private TextInserter? _inserter;
+    private DateTime _startedAt;
+    private UiState _ui = UiState.Checking;
+    private bool _loaded;
+    private bool _closing;
+    private bool _closeReady;
+
     public MainWindow()
     {
         InitializeComponent();
+        EngineBox.ItemsSource = new[] { "Whisper" };
+        EngineBox.SelectedIndex = 0;
+        (_settings.Mode == TranscriptionMode.PerPause ? ModePerPause : ModeAfterStop).IsChecked = true;
+        _loaded = true;
+
+        _clock.Tick += (_, _) => UpdateTimer();
+        _messageTimer.Tick += (_, _) => { _messageTimer.Stop(); MessageText.Text = ""; };
+        _recorder.LevelChanged += level => Dispatcher.BeginInvoke(() =>
+        {
+            try { LevelBar.Value = Math.Min(1.0, level * 4); } catch { }
+        });
+        _recorder.RecordingFailed += ex => Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                ShowMessage("Recording failed: " + ex.Message);
+                if (_controller != null) await _controller.StopAsync();
+            }
+            catch (Exception e2) { SafeShow("Stopping after a recording failure failed: " + e2.Message); }
+        });
+
+        SetState(UiState.Checking);
+        Loaded += async (_, _) => await RunCheckAsync();
+    }
+
+    // ---- Startup check and model load ----
+
+    private async Task RunCheckAsync()
+    {
+        try
+        {
+            SetState(UiState.Checking);
+            MessageText.Text = "";
+            var missing = await Task.Run(() => _checker.Check());
+            if (missing.Count > 0)
+            {
+                ShowUnavailable(missing.Select(m => m.Message));
+                return;
+            }
+
+            MissingPanel.Visibility = Visibility.Collapsed;
+            SetState(UiState.Loading);
+            try
+            {
+                // Whisper is only touched after a clean prerequisite check (it aborts natively without CUDA).
+                _transcriber ??= new WhisperTranscriber(AppPaths.ModelPath);
+                await _transcriber.InitializeAsync(CancellationToken.None);
+            }
+            catch (TranscriberUnavailableException ex)
+            {
+                ShowUnavailable([ex.Message]);
+                return;
+            }
+
+            EngineBox.ItemsSource = new[] { _transcriber.Name };
+            EngineBox.SelectedIndex = 0;
+            DeviceText.Text = _transcriber.DeviceDescription;
+            EnsureController();
+            SetState(UiState.Idle);
+        }
+        catch (Exception ex)
+        {
+            ShowUnavailable(["Startup failed: " + ex.Message]);
+        }
+    }
+
+    private void ShowUnavailable(IEnumerable<string> messages)
+    {
+        MissingList.ItemsSource = messages.ToList();
+        MissingPanel.Visibility = Visibility.Visible;
+        SetState(UiState.Unavailable);
+    }
+
+    private void EnsureController()
+    {
+        if (_controller != null) return;
+        var controller = new RecordingController(_recorder, _transcriber!, InsertChunk)
+        {
+            Mode = CurrentMode(),
+        };
+        controller.StateChanged += state => Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                SetState(state switch
+                {
+                    ControllerState.Recording => UiState.Recording,
+                    ControllerState.Transcribing => UiState.Transcribing,
+                    _ => UiState.Idle,
+                });
+            }
+            catch (Exception ex) { SafeShow("UI update failed: " + ex.Message); }
+        });
+        controller.Error += message => Dispatcher.BeginInvoke(() => SafeShow(message));
+        _controller = controller;
+    }
+
+    // ---- Controller callbacks ----
+
+    private void InsertChunk(string chunk)
+    {
+        try
+        {
+            Dispatcher.Invoke(() =>
+            {
+                try
+                {
+                    var inserter = _inserter;
+                    if (inserter == null) return;
+                    var (_, caret) = inserter.Insert(Editor.Text, chunk);
+                    Editor.Select(caret - chunk.Length, 0);
+                    Editor.SelectedText = chunk;
+                    Editor.CaretIndex = caret;
+                    Editor.ScrollToLine(Editor.GetLineIndexFromCharacterIndex(caret));
+                }
+                catch (Exception ex) { ShowMessage("Inserting text failed: " + ex.Message); }
+            });
+        }
+        catch
+        {
+            // Never throw into the controller worker (e.g. dispatcher shut down while closing).
+        }
+    }
+
+    // ---- UI state ----
+
+    private void SetState(UiState state)
+    {
+        _ui = state;
+        StateText.Text = state switch
+        {
+            UiState.Checking => "檢查中",
+            UiState.Loading => "載入中",
+            UiState.Idle => "閒置",
+            UiState.Recording => "錄音中",
+            UiState.Transcribing => "語音辨識中",
+            _ => "無法使用",
+        };
+
+        bool idle = state == UiState.Idle;
+        StartButton.IsEnabled = idle;
+        StopButton.IsEnabled = state == UiState.Recording;
+        ClearButton.IsEnabled = idle;
+        CopyButton.IsEnabled = idle;
+        ModeAfterStop.IsEnabled = idle;
+        ModePerPause.IsEnabled = idle;
+        RecheckButton.IsEnabled = state == UiState.Unavailable;
+
+        // Read-only from Start until the controller reports Idle (spec section 7).
+        Editor.IsReadOnly = !idle;
+        Editor.Background = state is UiState.Recording or UiState.Transcribing
+            ? RecordingTint
+            : System.Windows.SystemColors.WindowBrush;
+
+        if (state == UiState.Recording)
+        {
+            _startedAt = DateTime.UtcNow;
+            UpdateTimer();
+            _clock.Start();
+        }
+        else
+        {
+            _clock.Stop();
+        }
+        if (state == UiState.Idle || state == UiState.Unavailable) LevelBar.Value = 0;
+    }
+
+    private void UpdateTimer()
+    {
+        var t = DateTime.UtcNow - _startedAt;
+        TimerText.Text = $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+    }
+
+    private void ShowMessage(string text)
+    {
+        MessageText.Text = text;
+        _messageTimer.Stop();
+    }
+
+    private void SafeShow(string text)
+    {
+        try { ShowMessage(text); } catch { }
+    }
+
+    private TranscriptionMode CurrentMode() =>
+        ModePerPause.IsChecked == true ? TranscriptionMode.PerPause : TranscriptionMode.AfterStop;
+
+    // ---- Button handlers ----
+
+    private void OnStart(object sender, RoutedEventArgs e)
+    {
+        if (_ui != UiState.Idle || _controller == null) return;
+        _controller.Mode = CurrentMode();
+        _inserter = new TextInserter(Editor.CaretIndex);
+        TimerText.Text = "00:00";
+        MessageText.Text = "";
+        _controller.Start();
+    }
+
+    private async void OnStop(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_controller != null) await _controller.StopAsync();
+        }
+        catch (Exception ex) { SafeShow("Stop failed: " + ex.Message); }
+    }
+
+    private void OnClear(object sender, RoutedEventArgs e)
+    {
+        Editor.SelectAll();
+        Editor.SelectedText = "";
+    }
+
+    private void OnCopy(object sender, RoutedEventArgs e)
+    {
+        if (Editor.Text.Length == 0) return;
+        try
+        {
+            System.Windows.Clipboard.SetText(Editor.Text);
+            MessageText.Text = "已複製";
+            _messageTimer.Stop();
+            _messageTimer.Start();
+        }
+        catch (Exception ex) { SafeShow("Copy failed: " + ex.Message); }
+    }
+
+    private async void OnRecheck(object sender, RoutedEventArgs e) => await RunCheckAsync();
+
+    private void OnModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        var mode = CurrentMode();
+        if (_controller != null) _controller.Mode = mode;
+        _settings.Mode = mode;
+        try
+        {
+            _settings.Save(AppPaths.SettingsPath);
+        }
+        catch (Exception ex) { ShowMessage("Saving settings failed: " + ex.Message); }
+    }
+
+    // ---- Shutdown ----
+
+    protected override async void OnClosing(CancelEventArgs e)
+    {
+        if (_closeReady)
+        {
+            base.OnClosing(e);
+            return;
+        }
+        e.Cancel = true;
+        if (_closing) return;
+        _closing = true;
+        try
+        {
+            if (_controller != null && _controller.State != ControllerState.Idle)
+                await _controller.StopAsync();
+        }
+        catch { }
+        try
+        {
+            _recorder.Dispose();
+            _transcriber?.Dispose();
+        }
+        catch { }
+        _closeReady = true;
+        Close();
     }
 }
