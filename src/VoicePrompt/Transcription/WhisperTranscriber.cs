@@ -14,15 +14,30 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
     private readonly string _modelPath;
     private readonly SemaphoreSlim _gate = new(1);
     private WhisperFactory? _factory;
+    private bool _disposed;
 
     public WhisperTranscriber(string modelPath) => _modelPath = modelPath;
 
     public string Name => "Whisper";
     public string DeviceDescription { get; private set; } = "Not initialized";
 
-    public Task InitializeAsync(CancellationToken ct) => Task.Run(() =>
+    public async Task InitializeAsync(CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
+        await _gate.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_factory is not null) return; // already initialized
+            await Task.Run(InitializeCore, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void InitializeCore()
+    {
         if (!File.Exists(_modelPath))
             throw new TranscriberUnavailableException($"Whisper model file not found: {_modelPath}");
 
@@ -31,6 +46,7 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
             throw new TranscriberUnavailableException("CUDA runtime could not be loaded by Whisper: cudart64_12.dll was not found on PATH.");
 
         // CUDA only: never fall back to a CPU runtime. Cuda12 is the build for CUDA 12.x toolkits/drivers.
+        // Process-global option: set only before the first factory exists.
         RuntimeOptions.RuntimeLibraryOrder = [RuntimeLibrary.Cuda12];
         try
         {
@@ -42,20 +58,17 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
         }
 
         var loaded = RuntimeOptions.LoadedLibrary;
-        if (loaded != RuntimeLibrary.Cuda12 && loaded != RuntimeLibrary.Cuda)
+        if (loaded != RuntimeLibrary.Cuda12)
         {
             _factory.Dispose();
             _factory = null;
             throw new TranscriberUnavailableException($"CUDA runtime could not be loaded by Whisper: loaded runtime was '{loaded}'.");
         }
         DeviceDescription = "GPU (CUDA)";
-    }, ct);
+    }
 
     public async Task<string> TranscribeAsync(float[] samples, string? previousText, CancellationToken ct)
     {
-        if (_factory is null)
-            throw new InvalidOperationException("InitializeAsync must be called before TranscribeAsync.");
-
         var prompt = BasePrompt;
         if (!string.IsNullOrEmpty(previousText))
         {
@@ -66,6 +79,9 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
         await _gate.WaitAsync(ct);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_factory is null)
+                throw new InvalidOperationException("InitializeAsync must be called before TranscribeAsync.");
             await using var processor = _factory.CreateBuilder()
                 .WithLanguage("zh")
                 .WithPrompt(prompt)
@@ -83,8 +99,19 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
 
     public void Dispose()
     {
-        _factory?.Dispose();
-        _gate.Dispose();
+        _gate.Wait(); // wait for any in-flight call
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _factory?.Dispose();
+            _factory = null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 }
+
 

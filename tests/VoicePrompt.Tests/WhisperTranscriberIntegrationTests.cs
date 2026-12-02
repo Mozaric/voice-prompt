@@ -47,6 +47,7 @@ public class WhisperTranscriberIntegrationTests
         var samples = SynthesizeSamples();
         using var t = new WhisperTranscriber(AppPaths.ModelPath);
         await t.InitializeAsync(default);
+        await t.InitializeAsync(default); // repeated init must be a safe no-op (recheck button)
         Assert.Equal("GPU (CUDA)", t.DeviceDescription);
         await t.TranscribeAsync(samples, null, default); // warm-up
         var sw = Stopwatch.StartNew();
@@ -58,3 +59,4 @@ public class WhisperTranscriberIntegrationTests
         Assert.Contains("API", text);
     }
 }
+
