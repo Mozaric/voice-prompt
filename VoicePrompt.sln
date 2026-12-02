@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{5B2BACA7-01EF-4B7E-9E3D-2AC8ED7FD75E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoicePrompt", "src\VoicePrompt\VoicePrompt.csproj", "{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{CA0F57A1-381B-4F8B-88F8-4DFF4251A8DF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoicePrompt.Tests", "tests\VoicePrompt.Tests\VoicePrompt.Tests.csproj", "{4AD18FBB-5E3F-49B7-A622-B2D204AAE727}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4AD18FBB-5E3F-49B7-A622-B2D204AAE727}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4AD18FBB-5E3F-49B7-A622-B2D204AAE727}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4AD18FBB-5E3F-49B7-A622-B2D204AAE727}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4AD18FBB-5E3F-49B7-A622-B2D204AAE727}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{0EF26B1B-20AE-490D-9806-5EDCD2C58AF3} = {5B2BACA7-01EF-4B7E-9E3D-2AC8ED7FD75E}
+		{4AD18FBB-5E3F-49B7-A622-B2D204AAE727} = {CA0F57A1-381B-4F8B-88F8-4DFF4251A8DF}
+	EndGlobalSection
+EndGlobal
