@@ -23,12 +23,12 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
 
     public async Task InitializeAsync(CancellationToken ct)
     {
-        await _gate.WaitAsync(ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_factory is not null) return; // already initialized
-            await Task.Run(InitializeCore, ct);
+            await Task.Run(InitializeCore, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -76,18 +76,19 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
             prompt += tail;
         }
 
-        await _gate.WaitAsync(ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_factory is null)
                 throw new InvalidOperationException("InitializeAsync must be called before TranscribeAsync.");
-            await using var processor = _factory.CreateBuilder()
+            var processor = _factory.CreateBuilder()
                 .WithLanguage("zh")
                 .WithPrompt(prompt)
                 .Build();
+            await using var _ = processor.ConfigureAwait(false);
             var sb = new StringBuilder();
-            await foreach (var segment in processor.ProcessAsync(samples, ct))
+            await foreach (var segment in processor.ProcessAsync(samples, ct).ConfigureAwait(false))
                 sb.Append(segment.Text);
             return sb.ToString().Trim();
         }
@@ -113,5 +114,7 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
         }
     }
 }
+
+
 
 
