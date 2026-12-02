@@ -71,6 +71,7 @@ public partial class MainWindow : Window
             SetState(UiState.Checking);
             MessageText.Text = "";
             var missing = await Task.Run(() => _checker.Check());
+            if (_closing) return;
             if (missing.Count > 0)
             {
                 ShowUnavailable(missing.Select(m => m.Message));
@@ -87,9 +88,12 @@ public partial class MainWindow : Window
             }
             catch (TranscriberUnavailableException ex)
             {
+                if (_closing) return;
                 ShowUnavailable([ex.Message]);
                 return;
             }
+
+            if (_closing) return;
 
             EngineBox.ItemsSource = new[] { _transcriber.Name };
             EngineBox.SelectedIndex = 0;
@@ -99,6 +103,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (_closing) return;
             ShowUnavailable(["Startup failed: " + ex.Message]);
         }
     }
@@ -147,9 +152,9 @@ public partial class MainWindow : Window
                 {
                     var inserter = _inserter;
                     if (inserter == null) return;
-                    var (_, caret) = inserter.Insert(Editor.Text, chunk);
-                    Editor.Select(caret - chunk.Length, 0);
-                    Editor.SelectedText = chunk;
+                    var (_, caret, inserted) = inserter.Insert(Editor.Text, chunk);
+                    Editor.Select(caret - inserted.Length, 0);
+                    Editor.SelectedText = inserted;
                     Editor.CaretIndex = caret;
                     Editor.ScrollToLine(Editor.GetLineIndexFromCharacterIndex(caret));
                 }
@@ -307,6 +312,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (_closing) return;
         _closing = true;
+        Hide();
         try
         {
             if (_controller != null && _controller.State != ControllerState.Idle)
@@ -316,7 +322,9 @@ public partial class MainWindow : Window
         try
         {
             _recorder.Dispose();
-            _transcriber?.Dispose();
+            // Dispose waits for an in-flight model load, so keep it off the UI thread.
+            var transcriber = _transcriber;
+            if (transcriber != null) await Task.Run(() => transcriber.Dispose());
         }
         catch { }
         try { _tray.Dispose(); } catch { }

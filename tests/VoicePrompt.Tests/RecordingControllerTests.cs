@@ -181,4 +181,33 @@ public class RecordingControllerTests
         await c.StopAsync();
         Assert.Equal(new[] { ControllerState.Recording, ControllerState.Transcribing, ControllerState.Idle }, states);
     }
+
+    [Theory]
+    [InlineData(TranscriptionMode.AfterStop)]
+    [InlineData(TranscriptionMode.PerPause)]
+    public async Task Silence_only_reports_no_speech_detected(TranscriptionMode mode)
+    {
+        // Why: a too-quiet mic must give visible feedback instead of silently doing nothing.
+        var (c, a, _, _) = Make(mode);
+        var errors = new List<string>();
+        c.Error += errors.Add;
+        c.Start();
+        a.Push(Silence(3));
+        await c.StopAsync();
+        Assert.Equal(new[] { "No speech detected" }, errors);
+    }
+
+    [Fact]
+    public async Task PerPause_does_not_report_no_speech_when_segment_was_already_sent()
+    {
+        // Why: speech followed by a pause is processed mid-recording; the empty tail at stop is not "no speech".
+        var (c, a, t, _) = Make(TranscriptionMode.PerPause);
+        t.Enqueue("hi");
+        var errors = new List<string>();
+        c.Error += errors.Add;
+        c.Start();
+        a.Push(Speech(1)); a.Push(Silence(1));
+        await c.StopAsync();
+        Assert.Empty(errors);
+    }
 }

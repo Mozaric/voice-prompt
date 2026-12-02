@@ -21,6 +21,7 @@ public sealed class RecordingController
     private TranscriptionMode _activeMode;
     private volatile ControllerState _state = ControllerState.Idle;
     private string? _previousText;
+    private bool _segmentQueued;
 
     public RecordingController(IAudioSource audio, ITranscriber transcriber, Action<string> insertText)
     {
@@ -46,6 +47,7 @@ public sealed class RecordingController
             _segmenter = new SilenceSegmenter();
             _buffer = new List<float>();
             _previousText = null;
+            _segmentQueued = false;
             channel = Channel.CreateUnbounded<float[]>(new UnboundedChannelOptions { SingleReader = true });
             _channel = channel;
             _state = ControllerState.Recording;
@@ -98,6 +100,7 @@ public sealed class RecordingController
             _audio.SamplesAvailable -= OnSamples;
 
             float[]? tail;
+            bool noSpeech;
             lock (_lock)
             {
                 _state = ControllerState.Transcribing;
@@ -110,8 +113,10 @@ public sealed class RecordingController
                 {
                     tail = _segmenter.Flush();
                 }
+                noSpeech = tail is null && (_activeMode == TranscriptionMode.AfterStop || !_segmentQueued);
             }
             StateChanged?.Invoke(ControllerState.Transcribing);
+            if (noSpeech) Error?.Invoke("No speech detected");
 
             if (tail is not null) _channel!.Writer.TryWrite(tail);
             _channel!.Writer.TryComplete();
@@ -144,7 +149,10 @@ public sealed class RecordingController
                 return;
             }
             foreach (var segment in _segmenter.Push(samples))
+            {
+                _segmentQueued = true;
                 _channel!.Writer.TryWrite(segment);
+            }
         }
     }
 
