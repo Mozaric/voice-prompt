@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using OpenCCNET;
 
 namespace VoicePrompt.Transcription;
@@ -22,5 +23,22 @@ public static class ChineseConverter
     {
         _ = Initialized.Value;
         return ZhConverter.ToTWFromHans(text, isIdiomConvert: true);
+    }
+
+    private static readonly Regex Cjk = new(@"\p{IsCJKUnifiedIdeographs}");
+    private static readonly Regex Comma = new(@" *, *");
+
+    // In a segment containing Chinese, ASCII commas become '，' (padding spaces dropped);
+    // thousands separators (digit,digit) and English-only segments are left alone.
+    public static string FullWidthCommas(string text)
+    {
+        if (!Cjk.IsMatch(text)) return text;
+        return Comma.Replace(text, m =>
+        {
+            int before = m.Index + m.Value.IndexOf(',') - 1;
+            int after = m.Index + m.Value.IndexOf(',') + 1;
+            bool thousands = before >= 0 && after < text.Length && char.IsAsciiDigit(text[before]) && char.IsAsciiDigit(text[after]);
+            return thousands ? m.Value : "，";
+        });
     }
 }

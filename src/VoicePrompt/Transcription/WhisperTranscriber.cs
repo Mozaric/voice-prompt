@@ -116,7 +116,7 @@ public sealed class WhisperTranscriber : ITranscriber, IDisposable
             var sb = new StringBuilder();
             await foreach (var segment in processor.ProcessAsync(samples, ct).ConfigureAwait(false))
                 sb.Append(segment.Text);
-            return ChineseConverter.ToTraditional(sb.ToString().Trim());
+            return ChineseConverter.FullWidthCommas(ChineseConverter.ToTraditional(sb.ToString().Trim()));
         }
         finally
         {
