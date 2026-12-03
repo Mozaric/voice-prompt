@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private static readonly System.Windows.Media.Brush RecordingTint = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xF4, 0xE0));
 
     private readonly AudioRecorder _recorder = new();
-    private readonly PrerequisiteChecker _checker = new(new SystemProbe(), AppPaths.ModelPath);
+    private readonly PrerequisiteChecker _checker = new(new SystemProbe(), AppPaths.ModelPath, AppPaths.VadModelPath);
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _messageTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly AppSettings _settings = AppSettings.Load(AppPaths.SettingsPath);
@@ -83,7 +83,7 @@ public partial class MainWindow : Window
             try
             {
                 // Whisper is only touched after a clean prerequisite check (it aborts natively without CUDA).
-                _transcriber ??= new WhisperTranscriber(AppPaths.ModelPath);
+                _transcriber ??= new WhisperTranscriber(AppPaths.ModelPath, AppPaths.VadModelPath);
                 await _transcriber.InitializeAsync(CancellationToken.None);
             }
             catch (TranscriberUnavailableException ex)

@@ -83,6 +83,7 @@
   1. 麥克風：Windows 至少有一個錄音裝置。
   2. CUDA：`cudart64_12.dll`、`cublas64_12.dll`、`cublasLt64_12.dll` 可被載入（`NativeLibrary.TryLoad`，依 PATH 搜尋），以及 NVIDIA 驅動 `nvcuda.dll`。
   3. Whisper 模型檔存在且大小合理（> 1 GB，排除下載中斷的殘檔）。
+  3a. Silero VAD 模型 `ggml-silero-v6.2.0.bin` 存在且大小合理（> 500 KB），同一腳本下載（見「語音偵測」）。
   4. 以上皆通過後載入模型；Whisper.net 實際載入的 runtime 必須是 CUDA，否則視為「CUDA 無法使用」。
   - 任一失敗：狀態 `無法使用`，所有按鈕停用（`重新檢查` 除外）、文字框唯讀，顯示缺少清單，每項附取得方式（英文訊息，例：`Whisper model ggml-large-v3-turbo.bin not found: run scripts/download-models.ps1`；`CUDA 12 runtime (cudart64_12.dll) not found: install NVIDIA CUDA Toolkit 12.6`；`No microphone found: connect a microphone`）。
   - `重新檢查` 按鈕：補齊後不必重開程式即可重跑檢查。
@@ -90,6 +91,7 @@
 - **語言設定**：`language = "zh"`，並給 initial prompt 一段繁體中英夾雜範例（例：「我今天要用 Python 寫一個 API，然後 deploy 到 server 上。」）引導繁體與保留英文。
 - **簡轉繁一律開啟**：每段辨識結果固定經過簡轉繁後處理（OpenCC 類，台灣用字），英文字元不受影響。理由：`large-v3-turbo` 常輸出簡體，預先處理比事後判斷「常不常出」可靠。驗收：以數句中英夾雜測試語句辨識，輸出不得含簡體字。
 - **唯讀持續到辨識完成**：文字框唯讀從按下開始錄音起，一直到 A 模式辨識完成或 B 模式佇列清空才解除（狀態 `語音辨識中`）。理由：避免辨識期間使用者編輯導致插入位置錯亂、覆蓋手動修改。
+- **語音偵測（實測後加入）**：Whisper 對沒有人聲的音訊一定會「編」出文字（照抄 initial prompt、「謝謝大家」、「好。」），且其信心分數與 no-speech 門檻都無法分辨。因此每段音訊送 Whisper 前先用 Whisper.net 內建的 Silero VAD（`WhisperVadFactory`，最短語音 100 ms、門檻 0.5）判斷，沒偵測到人聲就丟棄、不辨識。實測：靜音／白噪音／電源哼聲皆 0 段，單字「好」可通過，每段約 10–20 ms。
 - **錄音**：NAudio，16kHz mono 16-bit PCM（Whisper 要求格式），音量條由 RMS 計算。
 - **B 模式斷句**：以能量（RMS）偵測靜音，說話後持續約 0.8 秒靜音即切段；單段上限 30 秒強制切段；過短（< 0.3 秒）或全靜音的段落丟棄。每段辨識時把前一段結果當 prompt 提供前文。按停止時，剩餘未切的音訊作為最後一段送出。辨識在背景佇列依序處理，維持插入順序。
 - **停止後狀態**：顯示 `語音辨識中`，期間開始錄音鈕停用，完成才可再錄。B 模式錄音期間背景佇列也在辨識，但狀態以 `錄音中` 為準。

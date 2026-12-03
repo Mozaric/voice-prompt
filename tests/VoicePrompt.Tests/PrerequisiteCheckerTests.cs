@@ -9,14 +9,15 @@ public class PrerequisiteCheckerTests
         public int Mics = 1;
         public HashSet<string> MissingLibs = new();
         public long? ModelSize = 1_600_000_000;
+        public long? VadSize = 885_098;
         public bool ThrowOnMic;
 
         public int MicrophoneCount => ThrowOnMic ? throw new InvalidOperationException("boom") : Mics;
         public bool CanLoadLibrary(string name) => !MissingLibs.Contains(name);
-        public long? FileSize(string path) => ModelSize;
+        public long? FileSize(string path) => path == "vad.bin" ? VadSize : ModelSize;
     }
 
-    private static IReadOnlyList<MissingTool> Run(FakeProbe p) => new PrerequisiteChecker(p, "model.bin").Check();
+    private static IReadOnlyList<MissingTool> Run(FakeProbe p) => new PrerequisiteChecker(p, "model.bin", "vad.bin").Check();
 
     // Why: a fully equipped machine must not lock the UI.
     [Fact]
@@ -61,5 +62,21 @@ public class PrerequisiteCheckerTests
         Assert.Equal(2, result.Count);
         Assert.Equal("No microphone found: connect a microphone", result[0].Message);
         Assert.Contains("not found", result[1].Message);
+    }
+
+    // Why: without the VAD model, silence and noise reach Whisper and come back as invented sentences.
+    [Fact]
+    public void Missing_vad_model_is_reported()
+    {
+        var item = Assert.Single(Run(new FakeProbe { VadSize = null }));
+        Assert.Equal("Silero VAD model ggml-silero-v6.2.0.bin not found: run scripts/download-models.ps1", item.Message);
+    }
+
+    // Why: a partial VAD download would fail to load after the UI already reported ready.
+    [Fact]
+    public void Truncated_vad_model_is_reported_as_incomplete()
+    {
+        var item = Assert.Single(Run(new FakeProbe { VadSize = 1000 }));
+        Assert.Equal("Silero VAD model file is incomplete (1000 bytes): run scripts/download-models.ps1", item.Message);
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Speech.Synthesis;
 using System.Globalization;
 using VoicePrompt;
@@ -45,7 +45,7 @@ public class WhisperTranscriberIntegrationTests
     {
         // Why: per-pause mode is only usable if one ~5 s sentence returns fast on the GTX 1080.
         var samples = SynthesizeSamples();
-        using var t = new WhisperTranscriber(AppPaths.ModelPath);
+        using var t = new WhisperTranscriber(AppPaths.ModelPath, AppPaths.VadModelPath);
         await t.InitializeAsync(default);
         await t.InitializeAsync(default); // repeated init must be a safe no-op (recheck button)
         Assert.Equal("GPU (CUDA)", t.DeviceDescription);
@@ -58,5 +58,25 @@ public class WhisperTranscriberIntegrationTests
         Assert.Contains("Python", text, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("API", text);
     }
-}
 
+    [Fact, Trait("Category", "Integration")]
+    public async Task Non_speech_segments_return_empty_text_but_speech_still_transcribes()
+    {
+        // Why: Whisper invents text for audio without speech (the initial prompt, "謝謝大家", "好。"),
+        // which per-pause mode inserted into the user's prompt whenever room noise passed the energy gate.
+        using var t = new WhisperTranscriber(AppPaths.ModelPath, AppPaths.VadModelPath);
+        await t.InitializeAsync(default);
+        var rng = new Random(1);
+        var silence = new float[16000 * 2];
+        var noise = new float[16000 * 2];
+        for (var i = 0; i < noise.Length; i++) noise[i] = (float)(rng.NextDouble() * 2 - 1) * 0.04f;
+        var hum = new float[16000 * 2];
+        for (var i = 0; i < hum.Length; i++)
+            hum[i] = 0.05f * MathF.Sin(2 * MathF.PI * 120 * i / 16000f) + (float)(rng.NextDouble() - 0.5) * 0.02f;
+
+        Assert.Equal("", await t.TranscribeAsync(silence, null, default));
+        Assert.Equal("", await t.TranscribeAsync(noise, null, default));
+        Assert.Equal("", await t.TranscribeAsync(hum, "好，那今天先這樣。", default));
+        Assert.Contains("API", await t.TranscribeAsync(SynthesizeSamples(), null, default));
+    }
+}

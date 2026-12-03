@@ -41,20 +41,24 @@ public sealed class SystemProbe : ISystemProbe
 public sealed class PrerequisiteChecker
 {
     public const long MinModelBytes = 1_000_000_000;
+    public const long MinVadModelBytes = 500_000;
 
     public static readonly string[] CudaLibraries = ["nvcuda.dll", "cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll"];
 
     private const string NoMicrophone = "No microphone found: connect a microphone";
     private const string NoDriver = "NVIDIA driver (nvcuda.dll) not found: install the NVIDIA display driver";
     private const string NoModel = "Whisper model ggml-large-v3-turbo.bin not found: run scripts/download-models.ps1";
+    private const string NoVadModel = "Silero VAD model ggml-silero-v6.2.0.bin not found: run scripts/download-models.ps1";
 
     private readonly ISystemProbe _probe;
     private readonly string _modelPath;
+    private readonly string _vadModelPath;
 
-    public PrerequisiteChecker(ISystemProbe probe, string modelPath)
+    public PrerequisiteChecker(ISystemProbe probe, string modelPath, string vadModelPath)
     {
         _probe = probe;
         _modelPath = modelPath;
+        _vadModelPath = vadModelPath;
     }
 
     public IReadOnlyList<MissingTool> Check()
@@ -79,6 +83,14 @@ public sealed class PrerequisiteChecker
         else if (size < MinModelBytes)
             missing.Add(new MissingTool("Whisper model",
                 $"Whisper model file is incomplete ({size} bytes): run scripts/download-models.ps1"));
+
+        long? vadSize = null;
+        try { vadSize = _probe.FileSize(_vadModelPath); } catch { }
+        if (vadSize == null)
+            missing.Add(new MissingTool("Silero VAD model", NoVadModel));
+        else if (vadSize < MinVadModelBytes)
+            missing.Add(new MissingTool("Silero VAD model",
+                $"Silero VAD model file is incomplete ({vadSize} bytes): run scripts/download-models.ps1"));
 
         return missing;
     }
