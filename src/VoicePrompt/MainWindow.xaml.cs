@@ -236,7 +236,12 @@ public partial class MainWindow : Window
     {
         if (_ui != UiState.Idle || _controller == null) return;
         _controller.Mode = CurrentMode();
-        _inserter = new TextInserter(Editor.CaretIndex);
+        var insertAt = Editor.CaretIndex;
+        _inserter = new TextInserter(insertAt);
+        // Show where the transcript will go: caret visible (read-only caret enabled in XAML) and scrolled into view.
+        Editor.Focus();
+        Editor.Select(insertAt, 0);
+        Editor.ScrollToLine(Editor.GetLineIndexFromCharacterIndex(insertAt));
         TimerText.Text = "00:00";
         MessageText.Text = "";
         _controller.Start();

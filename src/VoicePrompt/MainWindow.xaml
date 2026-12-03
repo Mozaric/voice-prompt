@@ -22,8 +22,8 @@
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
-            <Button x:Name="StartButton" Content="開始錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStart"/>
-            <Button x:Name="StopButton" Content="停止錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStop"/>
+            <Button x:Name="StartButton" Content="開始錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStart" Focusable="False"/>
+            <Button x:Name="StopButton" Content="停止錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStop" Focusable="False"/>
             <Button x:Name="ClearButton" Content="清空" Padding="12,4" Margin="0,0,8,0" Click="OnClear"/>
             <Button x:Name="CopyButton" Content="複製全部" Padding="12,4" Click="OnCopy"/>
         </StackPanel>
@@ -67,6 +67,7 @@
         </Border>
 
         <TextBox Grid.Row="4" x:Name="Editor" AcceptsReturn="True" TextWrapping="Wrap"
-                 VerticalScrollBarVisibility="Auto" FontSize="16"/>
+                 VerticalScrollBarVisibility="Auto" FontSize="16"
+                 IsReadOnlyCaretVisible="True"/>
     </Grid>
 </Window>
