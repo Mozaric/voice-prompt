@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 
 namespace VoicePrompt.Tray;
 
-/// <summary>Notification-area icon with a runtime-drawn microphone glyph (red dot while recording).</summary>
+/// <summary>Notification-area icon: white microphone on a violet badge (red badge while recording).</summary>
 public sealed class TrayIcon : IDisposable
 {
     [DllImport("user32.dll", SetLastError = true)]
@@ -81,29 +81,38 @@ public sealed class TrayIcon : IDisposable
         using var bitmap = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var dark = new SolidBrush(Color.FromArgb(0x33, 0x3D, 0x4A));
-            using var pen = new Pen(Color.FromArgb(0x33, 0x3D, 0x4A), 2.5f)
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round,
-            };
-            // Capsule body, holder arc, stem and base.
-            g.FillRectangle(dark, 11, 4, 10, 12);
-            g.FillEllipse(dark, 11, 1, 10, 7);
-            g.FillEllipse(dark, 11, 12, 10, 7);
-            g.DrawArc(pen, 7, 8, 18, 14, 0, 180);
-            g.DrawLine(pen, 16, 22, 16, 28);
-            g.DrawLine(pen, 11, 28, 21, 28);
-            if (recording)
-            {
-                using var red = new SolidBrush(Color.FromArgb(0xE5, 0x20, 0x20));
-                g.FillEllipse(red, 18, 18, 13, 13);
-            }
+            DrawGlyph(g, recording);
         }
         handle = bitmap.GetHicon();
         // Icon.FromHandle does not own the handle; the caller destroys it.
         return Icon.FromHandle(handle);
+    }
+
+    // A coloured badge keeps the icon distinct from Windows' own grey microphone indicator.
+    private static void DrawGlyph(Graphics g, bool recording)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Color.Transparent);
+        var badgeColor = recording ? Color.FromArgb(0xE1, 0x1D, 0x48) : Color.FromArgb(0x7C, 0x3A, 0xED);
+        using (var badge = new SolidBrush(badgeColor))
+        using (var path = new GraphicsPath())
+        {
+            const int r = 8; // corner diameter
+            path.AddArc(0, 0, r, r, 180, 90);
+            path.AddArc(31 - r, 0, r, r, 270, 90);
+            path.AddArc(31 - r, 31 - r, r, r, 0, 90);
+            path.AddArc(0, 31 - r, r, r, 90, 90);
+            path.CloseFigure();
+            g.FillPath(badge, path);
+        }
+        using var white = new SolidBrush(Color.White);
+        using var pen = new Pen(Color.White, 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        // Capsule body, holder arc, stem and base.
+        g.FillRectangle(white, 12, 8, 8, 8);
+        g.FillEllipse(white, 12, 4, 8, 8);
+        g.FillEllipse(white, 12, 12, 8, 8);
+        g.DrawArc(pen, 8, 9, 16, 13, 0, 180);
+        g.DrawLine(pen, 16, 22, 16, 26);
+        g.DrawLine(pen, 12, 26, 20, 26);
     }
 }
