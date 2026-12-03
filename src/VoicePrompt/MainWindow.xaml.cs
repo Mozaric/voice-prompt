@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -14,7 +15,9 @@ public partial class MainWindow : Window
 {
     private enum UiState { Checking, Loading, Idle, Recording, Transcribing, Unavailable }
 
-    private static readonly System.Windows.Media.Brush RecordingTint = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xF4, 0xE0));
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    private const int DwmwaUseImmersiveDarkMode = 20;
 
     private readonly AudioRecorder _recorder = new();
     private readonly PrerequisiteChecker _checker = new(new SystemProbe(), AppPaths.ModelPath, AppPaths.VadModelPath);
@@ -95,9 +98,8 @@ public partial class MainWindow : Window
 
             if (_closing) return;
 
-            EngineBox.ItemsSource = new[] { _transcriber.Name };
+            EngineBox.ItemsSource = new[] { $"{_transcriber.Name} - {_transcriber.DeviceDescription}" };
             EngineBox.SelectedIndex = 0;
-            DeviceText.Text = _transcriber.DeviceDescription;
             EnsureController();
             SetState(UiState.Idle);
         }
@@ -126,7 +128,6 @@ public partial class MainWindow : Window
         {
             try
             {
-                _tray.SetRecording(state == ControllerState.Recording);
                 SetState(state switch
                 {
                     ControllerState.Recording => UiState.Recording,
@@ -186,6 +187,7 @@ public partial class MainWindow : Window
         StartButton.IsEnabled = idle;
         StopButton.IsEnabled = state == UiState.Recording;
         ClearButton.IsEnabled = idle;
+        UndoButton.IsEnabled = idle;
         CopyButton.IsEnabled = idle;
         ModeAfterStop.IsEnabled = idle;
         ModePerPause.IsEnabled = idle;
@@ -193,9 +195,10 @@ public partial class MainWindow : Window
 
         // Read-only from Start until the controller reports Idle (spec section 7).
         Editor.IsReadOnly = !idle;
-        Editor.Background = state is UiState.Recording or UiState.Transcribing
-            ? RecordingTint
-            : System.Windows.SystemColors.WindowBrush;
+        if (state is UiState.Recording or UiState.Transcribing)
+            Editor.Background = (System.Windows.Media.Brush)FindResource("RecordingTintBrush");
+        else
+            Editor.ClearValue(BackgroundProperty);
 
         if (state == UiState.Recording)
         {
@@ -262,6 +265,9 @@ public partial class MainWindow : Window
         Editor.SelectedText = "";
     }
 
+    // Same as Ctrl+Z: steps back one edit, whether it was Clear, typing or inserted transcript.
+    private void OnUndo(object sender, RoutedEventArgs e) => Editor.Undo();
+
     private void OnCopy(object sender, RoutedEventArgs e)
     {
         if (Editor.Text.Length == 0) return;
@@ -288,6 +294,15 @@ public partial class MainWindow : Window
             _settings.Save(AppPaths.SettingsPath);
         }
         catch (Exception ex) { ShowMessage("Saving settings failed: " + ex.Message); }
+    }
+
+    // Dark title bar to match the dark theme (Windows 10 2004+; ignored on older builds).
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        int on = 1;
+        try { DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, DwmwaUseImmersiveDarkMode, ref on, sizeof(int)); }
+        catch { }
     }
 
     // ---- Tray ----

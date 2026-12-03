@@ -1,7 +1,8 @@
 ﻿<Window x:Class="VoicePrompt.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VoicePrompt" Height="560" Width="860" MinHeight="360" MinWidth="640">
+        Title="VoicePrompt" Height="560" Width="860" MinHeight="360" MinWidth="640"
+        Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -13,7 +14,7 @@
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
             <TextBlock Text="辨識引擎:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <ComboBox x:Name="EngineBox" Width="120" IsEnabled="False"/>
+            <ComboBox x:Name="EngineBox" Width="180" IsEnabled="False"/>
             <TextBlock Text="模式:" VerticalAlignment="Center" Margin="24,0,6,0"/>
             <RadioButton x:Name="ModeAfterStop" Content="停止後出全文" GroupName="Mode"
                          VerticalAlignment="Center" Margin="0,0,12,0" Checked="OnModeChanged"/>
@@ -25,6 +26,7 @@
             <Button x:Name="StartButton" Content="開始錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStart" Focusable="False"/>
             <Button x:Name="StopButton" Content="停止錄音" Padding="12,4" Margin="0,0,8,0" Click="OnStop" Focusable="False"/>
             <Button x:Name="ClearButton" Content="清空" Padding="12,4" Margin="0,0,8,0" Click="OnClear"/>
+            <Button x:Name="UndoButton" Content="復原" Padding="12,4" Margin="0,0,8,0" Click="OnUndo"/>
             <Button x:Name="CopyButton" Content="複製全部" Padding="12,4" Click="OnCopy"/>
         </StackPanel>
 
@@ -42,13 +44,12 @@
             <StackPanel Grid.Column="3" Orientation="Horizontal">
                 <TextBlock Text="音量" Margin="0,0,6,0" VerticalAlignment="Center"/>
                 <ProgressBar x:Name="LevelBar" Minimum="0" Maximum="1" Width="100" Height="12" VerticalAlignment="Center"/>
-                <TextBlock x:Name="DeviceText" Margin="16,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
             <TextBlock Grid.Column="4" x:Name="MessageText" Margin="16,0,0,0" TextWrapping="Wrap"
                        VerticalAlignment="Center"/>
         </Grid>
 
-        <Border Grid.Row="3" x:Name="MissingPanel" Visibility="Collapsed" BorderBrush="Gray" BorderThickness="1"
+        <Border Grid.Row="3" x:Name="MissingPanel" Visibility="Collapsed" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                 Padding="8" Margin="0,0,0,8">
             <DockPanel>
                 <Button DockPanel.Dock="Right" x:Name="RecheckButton" Content="重新檢查" Padding="12,4"
