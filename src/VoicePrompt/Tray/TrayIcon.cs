@@ -7,23 +7,20 @@ using System.Windows.Media.Imaging;
 
 namespace VoicePrompt.Tray;
 
-/// <summary>Notification-area icon: white microphone on a violet badge (red badge while recording).</summary>
+/// <summary>Notification-area icon: white microphone on a violet badge (unchanged while recording).</summary>
 public sealed class TrayIcon : IDisposable
 {
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr handle);
 
     private readonly NotifyIcon _notify;
-    private readonly Icon _idleIcon;
-    private readonly Icon _recordingIcon;
-    private readonly IntPtr _idleHandle;
-    private readonly IntPtr _recordingHandle;
+    private readonly Icon _icon;
+    private readonly IntPtr _handle;
     private bool _disposed;
 
     public TrayIcon(Action show, Action exit)
     {
-        _idleIcon = CreateIcon(false, out _idleHandle);
-        _recordingIcon = CreateIcon(true, out _recordingHandle);
+        _icon = CreateIcon(out _handle);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("顯示", null, (_, _) => show());
@@ -31,7 +28,7 @@ public sealed class TrayIcon : IDisposable
 
         _notify = new NotifyIcon
         {
-            Icon = _idleIcon,
+            Icon = _icon,
             Text = "VoicePrompt",
             ContextMenuStrip = menu,
             Visible = true,
@@ -39,16 +36,10 @@ public sealed class TrayIcon : IDisposable
         _notify.DoubleClick += (_, _) => show();
     }
 
-    public void SetRecording(bool recording)
-    {
-        if (_disposed) return;
-        _notify.Icon = recording ? _recordingIcon : _idleIcon;
-    }
-
-    /// <summary>The idle microphone glyph as a WPF image, for the window icon.</summary>
+    /// <summary>The microphone glyph as a WPF image, for the window icon.</summary>
     public static BitmapSource CreateWindowIcon()
     {
-        var icon = CreateIcon(false, out var handle);
+        var icon = CreateIcon(out var handle);
         try
         {
             var source = Imaging.CreateBitmapSourceFromHIcon(
@@ -70,18 +61,16 @@ public sealed class TrayIcon : IDisposable
         _notify.Visible = false;
         _notify.ContextMenuStrip?.Dispose();
         _notify.Dispose();
-        _idleIcon.Dispose();
-        _recordingIcon.Dispose();
-        DestroyIcon(_idleHandle);
-        DestroyIcon(_recordingHandle);
+        _icon.Dispose();
+        DestroyIcon(_handle);
     }
 
-    private static Icon CreateIcon(bool recording, out IntPtr handle)
+    private static Icon CreateIcon(out IntPtr handle)
     {
         using var bitmap = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
         {
-            DrawGlyph(g, recording);
+            DrawGlyph(g);
         }
         handle = bitmap.GetHicon();
         // Icon.FromHandle does not own the handle; the caller destroys it.
@@ -89,12 +78,11 @@ public sealed class TrayIcon : IDisposable
     }
 
     // A coloured badge keeps the icon distinct from Windows' own grey microphone indicator.
-    private static void DrawGlyph(Graphics g, bool recording)
+    private static void DrawGlyph(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Color.Transparent);
-        var badgeColor = recording ? Color.FromArgb(0xE1, 0x1D, 0x48) : Color.FromArgb(0x7C, 0x3A, 0xED);
-        using (var badge = new SolidBrush(badgeColor))
+        using (var badge = new SolidBrush(Color.FromArgb(0x7C, 0x3A, 0xED)))
         using (var path = new GraphicsPath())
         {
             const int r = 8; // corner diameter
